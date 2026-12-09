@@ -174,6 +174,13 @@ int? daysBetween(Object? from, Object? to) {
 String _nameOf(Object? employee) => _str(_asMap(employee)?['employeeName']);
 
 String _namesOf(Object? list) => [for (final e in _asList(list)) _nameOf(e)].where((n) => n.isNotEmpty).join(', ');
+/// The audit's Lead Auditor only — never the supporting auditors. A frequency audit names its Lead
+/// (`leadAuditorId`); any other audit's first auditor is its lead.
+String leadAuditorOf(Map a) {
+  final lead = _nameOf(a['leadAuditorId']);
+  if (lead.isNotEmpty) return lead;
+  return _asList(a['auditorIds']).map(_nameOf).firstWhere((n) => n.isNotEmpty, orElse: () => '');
+}
 
 String _distinctNames(Iterable<String> values) => <String>{...values.where((v) => v.isNotEmpty)}.join(', ');
 
@@ -339,7 +346,7 @@ Map<String, Object?> _auditRow(Map a, {String bundle = '', ZoneSection? zone}) {
     'type': _str(a['auditType']),
     'bundle': bundle,
     'place': zone?.label ?? auditPlaceLabel(a),
-    'auditors': _namesOf(a['auditorIds']),
+    'auditors': leadAuditorOf(a),
     'auditees': auditeesOf(a),
     'start': asLocalDate(a['scheduledDate']),
     'due': asLocalDate(a['scheduledEndDate']),
@@ -404,7 +411,7 @@ AuditExport auditExportRows(
       bundles.add({
         'title': _str(a['title']),
         'zones': members.length,
-        'auditors': _distinctNames([for (final m in members) _namesOf(m['auditorIds'])]),
+        'auditors': _distinctNames([for (final m in members) leadAuditorOf(m)]),
         'auditees': _distinctNames([for (final m in members) auditeesOf(m)]),
         'status': batchStatus.isNotEmpty
             ? batchStatus
@@ -611,16 +618,14 @@ ReportWorkbookSpec buildAuditsReport({
     ReportDataSheet(
       name: 'Audits',
       title: 'Final Report — Audits',
-      freezeColumns: 3,
       columns: const [
         ReportColumn(header: '#', key: 'no', width: 6, format: ReportFormat.integer),
         ReportColumn(header: 'Audit No.', key: 'auditNo', width: 14),
         ReportColumn(header: 'Audit', key: 'title', width: 34, wrap: true),
         ReportColumn(header: 'Audit Type', key: 'type', width: 18, wrap: true),
         ReportColumn(header: 'Location / Zone', key: 'place', width: 28, wrap: true),
-        ReportColumn(header: 'Auditor(s)', key: 'auditors', width: 24, wrap: true),
+        ReportColumn(header: 'Lead Auditor', key: 'auditors', width: 22, wrap: true),
         ReportColumn(header: 'Auditee(s)', key: 'auditees', width: 24, wrap: true),
-        ReportColumn(header: 'Bundle', key: 'bundle', width: 24, wrap: true),
         ReportColumn(header: 'Repeats', key: 'repeat', width: 12),
         ReportColumn(header: 'Start', key: 'start', width: 13, format: ReportFormat.date),
         ReportColumn(header: 'Due', key: 'due', width: 13, format: ReportFormat.date),
@@ -642,7 +647,7 @@ ReportWorkbookSpec buildAuditsReport({
         columns: const [
           ReportColumn(header: 'Bundle', key: 'title', width: 36, wrap: true),
           ReportColumn(header: 'Locations', key: 'zones', width: 11, format: ReportFormat.integer),
-          ReportColumn(header: 'Auditor(s)', key: 'auditors', width: 28, wrap: true),
+          ReportColumn(header: 'Lead Auditor', key: 'auditors', width: 28, wrap: true),
           ReportColumn(header: 'Auditee(s)', key: 'auditees', width: 28, wrap: true),
           ReportColumn(header: 'Status', key: 'status', width: 24, wrap: true, tone: _auditStatusToneFn),
           ReportColumn(header: 'Last Completed', key: 'completed', width: 14, format: ReportFormat.date),
@@ -839,7 +844,6 @@ ReportWorkbookSpec buildNcsReport({
       ReportDataSheet(
         name: 'NCs',
         title: 'Final Report — NCs',
-        freezeColumns: 3,
         columns: const [
           ReportColumn(header: '#', key: 'no', width: 6, format: ReportFormat.integer),
           ReportColumn(header: 'NC ID', key: 'ncId', width: 10),
@@ -1059,7 +1063,6 @@ ReportWorkbookSpec buildRepeatsReport({
       ReportDataSheet(
         name: 'Repeated Checkpoints',
         title: 'Final Report — Repeated checkpoints',
-        freezeColumns: 3,
         columns: [
           const ReportColumn(header: '#', key: 'no', width: 6, format: ReportFormat.integer),
           const ReportColumn(header: 'Checkpoint', key: 'title', width: 40, wrap: true),
@@ -1094,7 +1097,6 @@ ReportWorkbookSpec buildRepeatsReport({
       ReportDataSheet(
         name: 'Repeat NC Details',
         title: 'Final Report — Every NC of the repeated checkpoints',
-        freezeColumns: 2,
         columns: const [
           ReportColumn(header: 'Checkpoint', key: 'title', width: 38, wrap: true),
           ReportColumn(header: 'Location / Zone', key: 'place', width: 26, wrap: true),

@@ -226,16 +226,17 @@ void main() {
         return utf8.decode(archive.files.firstWhere((f) => f.name == 'xl/$target').content as List<int>);
       }
 
-      // A frozen header (and as many frozen columns as the tab's own sheet has) on every data sheet...
-      expect(xmlOf('Audits'), contains('<pane xSplit="3" ySplit="4"'));
-      expect(xmlOf('NCs'), contains('<pane xSplit="3" ySplit="4"'));
-      expect(xmlOf('Repeat NC Details'), contains('<pane xSplit="2" ySplit="4"'));
+      // A frozen header on every data sheet — and no frozen columns: the phone's file does not freeze any.
+      for (final name in ['Audits', 'NCs', 'Repeat NC Details']) {
+        expect(xmlOf(name), contains('<pane ySplit="4"'), reason: name);
+        expect(xmlOf(name), isNot(contains('xSplit')), reason: name);
+      }
       for (final name in ['Audits By Location', 'NCs By Auditor', 'Repeats By Auditee']) {
         expect(xmlOf(name), contains('<pane ySplit="4"'), reason: name);
         expect(xmlOf(name), contains('state="frozen"'), reason: name);
       }
       // ...and its rows filterable.
-      expect(xmlOf('Audits'), contains('<autoFilter ref="A4:S5"/>'));
+      expect(xmlOf('Audits'), contains('<autoFilter ref="A4:R5"/>'));
       expect(xmlOf('NCs'), contains('<autoFilter ref="A4:Y5"/>'));
       expect(xmlOf('Repeat NC Details'), contains('<autoFilter ref="A4:M6"/>'));
       expect(xmlOf('Audits By Location'), contains('<autoFilter ref="A4:L5"/>'));

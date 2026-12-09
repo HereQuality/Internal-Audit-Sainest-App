@@ -101,7 +101,7 @@ void main() {
       expect(text('A2'), isNot(contains('Search:')));
       expect(text('A4'), '#');
       expect(text('B4'), 'Audit No.');
-      expect(text('S4'), 'NCs Open');
+      expect(text('R4'), 'NCs Open');
       expect(text('B5'), 'AUD-1');
       expect(text('E5'), 'Plant 1 (P1)');
       expect(text('E6'), 'Plant 2');
@@ -112,12 +112,12 @@ void main() {
       final ws = book['Audits'];
       xl.CellValue? at(String ref) => ws.cell(xl.CellIndex.indexByString(ref)).value;
       expect((at('A5') as xl.IntCellValue).value, 1);
-      // Score % (column O): 80 -> 0.8
-      expect((at('O5') as xl.DoubleCellValue).value, closeTo(0.8, 1e-9));
-      // Marks achieved (P): 40
-      expect((at('P5') as xl.IntCellValue).value, 40);
-      // Start (J) is a date cell on the day the person sees.
-      final start = at('J5') as xl.DateCellValue;
+      // Score % (column N): 80 -> 0.8
+      expect((at('N5') as xl.DoubleCellValue).value, closeTo(0.8, 1e-9));
+      // Marks achieved (O): 40
+      expect((at('O5') as xl.IntCellValue).value, 40);
+      // Start (I) is a date cell on the day the person sees.
+      final start = at('I5') as xl.DateCellValue;
       expect([start.year, start.month, start.day], [2026, 9, 1]);
       expect(unpacked.parts['xl/styles.xml'], contains('dd-mmm-yyyy'));
       expect(unpacked.parts['xl/styles.xml'], contains('formatCode="0%"'));
@@ -126,10 +126,10 @@ void main() {
     test('a score that is not calculated (unfinished, or all Not Applicable) is an EMPTY cell — never 0%', () {
       final ws = book['Audits'];
       // Row 6: in progress. Row 7: finished but every checkpoint Not Applicable.
-      expect(ws.cell(xl.CellIndex.indexByString('O6')).value, isNull);
-      expect(ws.cell(xl.CellIndex.indexByString('O7')).value, isNull);
+      expect(ws.cell(xl.CellIndex.indexByString('N6')).value, isNull);
+      expect(ws.cell(xl.CellIndex.indexByString('N7')).value, isNull);
       // Marks of an unfinished audit are empty too; a finished one with nothing assessed shows 0 / 0 like the web.
-      expect(ws.cell(xl.CellIndex.indexByString('P6')).value, isNull);
+      expect(ws.cell(xl.CellIndex.indexByString('O6')).value, isNull);
     });
 
     test('colours the score by the 75 / 50 thresholds (text and tinted fill)', () {
@@ -151,12 +151,13 @@ void main() {
       expect(unpack(mid).parts['xl/styles.xml'], contains('FFB45309'));
     });
 
-    test('freezes the header row and the first three columns, and filters the table', () {
+    test('freezes only the header row on the phone (no frozen columns), and filters the table', () {
       final xml = unpacked.parts[unpacked.sheetPath['Audits']!]!;
-      expect(xml, contains('<pane xSplit="3" ySplit="4" topLeftCell="D5" activePane="bottomRight" state="frozen"/>'));
+      expect(xml, contains('<pane ySplit="4" topLeftCell="A5" activePane="bottomLeft" state="frozen"/>'));
+      expect(xml, isNot(contains('xSplit')));
       expect(xml, contains('showGridLines="0"'));
       // The filter covers the header and every row, and sits after the rows and before the merges.
-      expect(xml, contains('<autoFilter ref="A4:S7"/>'));
+      expect(xml, contains('<autoFilter ref="A4:R7"/>'));
       expect(xml.indexOf('</sheetData>'), lessThan(xml.indexOf('<autoFilter')));
       expect(xml.indexOf('<autoFilter'), lessThan(xml.indexOf('<mergeCells')));
       expect(xml, contains('<pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/>'));
@@ -181,8 +182,8 @@ void main() {
 
     test('merges the title band across the table and styles the header row', () {
       final ws = book['Audits'];
-      expect(ws.spannedItems, contains('A1:S1'));
-      expect(ws.spannedItems, contains('A2:S2'));
+      expect(ws.spannedItems, contains('A1:R1'));
+      expect(ws.spannedItems, contains('A2:R2'));
       final header = ws.cell(xl.CellIndex.indexByString('A4')).cellStyle!;
       expect(header.isBold, isTrue);
       expect(header.fontColor.colorHex, 'FFFFFFFF');

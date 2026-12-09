@@ -69,6 +69,12 @@ void main() {
       expect(auditeesOf({}), '');
     });
 
+    test('names only the Lead Auditor, never the supporting auditors', () {
+      expect(leadAuditorOf(audit(over: {'auditorIds': [emp('Jigar'), emp('Savan'), emp('Manish')]})), 'Jigar');
+      expect(leadAuditorOf(audit(over: {'leadAuditorId': emp('Savan'), 'auditorIds': [emp('Jigar'), emp('Savan')]})), 'Savan');
+      expect(leadAuditorOf({}), '');
+    });
+
     test('counts whole calendar days, null when a date is missing', () {
       expect(daysBetween('2026-09-01T00:00:00', '2026-09-05T00:00:00'), 4);
       expect(daysBetween('2026-09-05T00:00:00', '2026-09-01T00:00:00'), -4);
@@ -405,7 +411,7 @@ void main() {
 
     test('the Audits sheet has the web\'s columns in the web\'s order', () {
       expect(headers(dataSheet(spec, 'Audits')), [
-        '#', 'Audit No.', 'Audit', 'Audit Type', 'Location / Zone', 'Auditor(s)', 'Auditee(s)', 'Bundle', 'Repeats',
+        '#', 'Audit No.', 'Audit', 'Audit Type', 'Location / Zone', 'Lead Auditor', 'Auditee(s)', 'Repeats',
         'Start', 'Due', 'Completed', 'Status', 'Timeliness', 'Score %', 'Marks Achieved', 'Marks Possible', 'NCs Raised', 'NCs Open',
       ]);
       expect(headers(dataSheet(spec, 'By Location')), [
@@ -414,7 +420,7 @@ void main() {
       ]);
       expect(dataSheet(spec, 'By Auditor').columns.first.header, 'Auditor');
       expect(dataSheet(spec, 'By Auditee').columns.first.header, 'Auditee');
-      expect(dataSheet(spec, 'Audits').freezeColumns, 3);
+      expect(dataSheet(spec, 'Audits').freezeColumns, 0); // the phone's file freezes no columns
     });
 
     test('shows the tab\'s own tiles, only the optional tiles that have a count', () {
