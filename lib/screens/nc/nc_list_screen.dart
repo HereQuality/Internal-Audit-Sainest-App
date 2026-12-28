@@ -20,8 +20,8 @@ import '../../widgets/nc_page_footer.dart';
 import '../../widgets/report_tiles.dart';
 import '../../widgets/status_badge.dart';
 import 'audits_at_location_tab.dart';
-import 'nc_response_screen.dart';
-import 'nc_review_screen.dart';
+import 'nc_open.dart';
+import 'ncs_at_location_tab.dart';
 
 /// Same split as the web app: "Raised by me" (auditor — NCManagement.jsx)
 /// and "Against me" (auditee — Auditee.jsx). One person can appear in
@@ -161,13 +161,14 @@ class _NcListScreenState extends State<NcListScreen>
   }
 }
 
-/// The auditee side of the NC screen: two views of the same page, "NCs" (the NCs raised
+/// The auditee side of the NC screen: three views of the same page, "NCs" (the NCs raised
 /// against me — [_NcListBody]) and "Audit at My Location" (every audit scheduled at my
-/// places — [AuditsAtLocationTab]), as on the web Auditee dashboard's `?view=location`.
+/// places — [AuditsAtLocationTab]) and "NCs at My Location" (every NC raised there —
+/// [NcsAtLocationTab]), as on the web Auditee dashboard's `?view=`.
 ///
 /// Not a TabBarView: its horizontal swipe would swallow the drag that moves the shell
-/// to the next tab. Both views stay mounted (IndexedStack) so each keeps its scroll
-/// position; the second is built only once it is first opened, so an auditee who never
+/// to the next tab. The views stay mounted (IndexedStack) so each keeps its scroll
+/// position; a location view is built only once it is first opened, so an auditee who never
 /// opens it never asks the server for it. The view picked is remembered in
 /// ListViewMemory; a dashboard tile jump (initialStatusFilter) is always about NCs.
 class _AuditeeNcHost extends StatefulWidget {
@@ -184,15 +185,15 @@ class _AuditeeNcHostState extends State<_AuditeeNcHost> {
 
   late final ListScreenMemory _saved;
   late int _view;
-  late bool _locationOpened;
+  final _opened = <int>{};
 
   @override
   void initState() {
     super.initState();
     _saved = context.read<ListViewMemory>().screen(_memoryId);
     if (widget.initialStatusFilter != null) _saved.tab = 0;
-    _view = _saved.tab == 1 ? 1 : 0;
-    _locationOpened = _view == 1;
+    _view = _saved.tab.clamp(0, 2);
+    _opened.add(_view);
   }
 
   void _select(int view) {
@@ -202,7 +203,7 @@ class _AuditeeNcHostState extends State<_AuditeeNcHost> {
     _saved.tab = view;
     setState(() {
       _view = view;
-      if (view == 1) _locationOpened = true;
+      _opened.add(view);
     });
   }
 
@@ -210,13 +211,18 @@ class _AuditeeNcHostState extends State<_AuditeeNcHost> {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        _ViewSwitch(selected: _view, labels: const ['NCs', 'Audit at My Location'], onSelected: _select),
+        _ViewSwitch(
+          selected: _view,
+          labels: const ['NCs', 'Audit at My Location', 'NCs at My Location'],
+          onSelected: _select,
+        ),
         Expanded(
           child: IndexedStack(
             index: _view,
             children: [
               _NcListBody(raised: false, initialStatusFilter: widget.initialStatusFilter),
-              if (_locationOpened) AuditsAtLocationTab(active: _view == 1) else const SizedBox.shrink(),
+              if (_opened.contains(1)) AuditsAtLocationTab(active: _view == 1) else const SizedBox.shrink(),
+              if (_opened.contains(2)) NcsAtLocationTab(active: _view == 2) else const SizedBox.shrink(),
             ],
           ),
         ),
@@ -225,7 +231,7 @@ class _AuditeeNcHostState extends State<_AuditeeNcHost> {
   }
 }
 
-/// A two-way tab strip. A real TabBar fixes a tab's height at one line of text, so a
+/// The tab strip. A real TabBar fixes a tab's height at one line of text, so a
 /// long label ("Audit at My Location") on a 320 px phone — or at a large text size —
 /// would spill; these segments grow with their text instead and keep a 48 px touch area.
 class _ViewSwitch extends StatelessWidget {
@@ -703,26 +709,15 @@ class _NcListBodyState extends State<_NcListBody> {
         actionLabel: (nc.status == 'Response Submitted' || nc.status == 'Verification')
             ? 'Review'
             : (nc.status == 'Closed' ? 'View' : null),
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => NcReviewScreen(nc: nc)),
-        ),
+        onTap: () => openNc(context, nc),
       );
     }
     return _NcCard(
       nc: nc,
       subtitle: 'Raised by ${nc.raisedBy.name}',
-      actionLabel: nc.status == 'Raised' ? 'Respond' : null,
-      onTap: () {
-        if (nc.status == 'Raised') {
-          Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => NcResponseScreen(nc: nc)),
-          );
-        } else {
-          Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => NcReviewScreen(nc: nc)),
-          );
-        }
-      },
+      // Under All Members the list also holds other people's NCs: those are only read.
+      actionLabel: nc.awaitsResponseFrom(context.read<AuthProvider>().user?.id) ? 'Respond' : null,
+      onTap: () => openNc(context, nc),
     );
   }
 }
@@ -789,7 +784,7 @@ class _NcCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       StatusBadge(
-                        label: nc.status,
+                        label: nc.statusLabel,
                         color: AppColors.forNcStatus(nc.status),
                       ),
                       if (_isReopened) ...[

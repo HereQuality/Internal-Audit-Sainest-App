@@ -15,7 +15,7 @@ import '../../widgets/max_width_scroll.dart';
 import '../../widgets/nc_page_footer.dart';
 import '../../widgets/report_tiles.dart';
 import '../../widgets/status_badge.dart';
-import 'nc_report_tab.dart' show openNcFromReport;
+import '../nc/nc_open.dart';
 
 /// The "min. times" choices — the web tab's own list.
 const repeatMinCounts = [2, 3, 4, 5, 10];
@@ -490,7 +490,7 @@ class _RepeatNcTile extends StatelessWidget {
         ),
         child: InkWell(
           borderRadius: BorderRadius.circular(10),
-          onTap: () => openNcFromReport(context, nc),
+          onTap: () => openNc(context, nc),
           child: Padding(
             padding: const EdgeInsets.all(10),
             child: Column(

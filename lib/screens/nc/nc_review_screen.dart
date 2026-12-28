@@ -11,6 +11,7 @@ import '../../providers/dashboard_provider.dart';
 import '../../providers/nc_provider.dart';
 import '../../widgets/nc_details_header.dart';
 import '../../widgets/photo_viewer.dart';
+import 'nc_response_screen.dart';
 
 /// The NC review thread — chat-style, same convention as the web app's NC
 /// Management page (NCManagement.jsx#NCThreadModal). The original finding
@@ -21,24 +22,16 @@ import '../../widgets/photo_viewer.dart';
 /// This same screen is reached from BOTH sides — the auditor (NC list's
 /// "Raised by me") reviewing a response, AND the auditee (NC list's
 /// "Against me") just checking on their own already-submitted response's
-/// status once it's no longer "Raised" (see nc_list_screen.dart's
-/// _AgainstMeList). Approve/Reject is the auditor's action only —
+/// status once it's no longer "Raised", AND anybody else at the NC's place
+/// or reading the Final Report (see nc_open.dart). Approve/Reject is the auditor's action only —
 /// nc.controller.js#verifyNC/moveToVerification both 403 anyone but
 /// nc.raisedByEmployeeId — so the action bar only renders for them; an
-/// auditee viewing their own pending response sees the same thread
-/// read-only instead of buttons that would just error.
-///
-/// [readOnly] is the Final Report's way in (Reports tab -> an NC): anyone the
-/// report hands an NC to may read its thread, and most of them are neither its
-/// raiser nor its auditee — so the "waiting for the auditor to review YOUR
-/// response" footer, which only makes sense to the auditee, is left out. The
-/// Approve / Reject bar needs no such switch: it already only ever appears for
-/// the NC's own raiser.
+/// everybody else sees the same thread read-only instead of buttons that would
+/// just error. Who has to act next is said by the banner on top (NcStatusBanner).
 class NcReviewScreen extends StatefulWidget {
   final NcModel nc;
-  final bool readOnly;
 
-  const NcReviewScreen({super.key, required this.nc, this.readOnly = false});
+  const NcReviewScreen({super.key, required this.nc});
 
   @override
   State<NcReviewScreen> createState() => _NcReviewScreenState();
@@ -48,13 +41,23 @@ class _NcReviewScreenState extends State<NcReviewScreen> {
   final _noteController = TextEditingController();
   bool _busy = false;
 
+  @override
+  void initState() {
+    super.initState();
+    // The list it was opened from may be older than the NC (nobody is told about a change
+    // to an NC that is not theirs): show what we have, and read it again quietly.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.read<NcProvider>().fetchById(widget.nc.id);
+    });
+  }
+
   /// The live version of widget.nc, resolved from NcProvider's own lists
   /// (already kept fresh by its socket listener — see nc_provider.dart) so
   /// this screen reflects a status change without needing to be popped and
   /// reopened. Falls back to widget.nc when it isn't in either loaded list
   /// yet (e.g. right after navigating here before any refetch).
   NcModel _resolveNc(NcProvider provider) {
-    for (final list in [provider.raisedByMe, provider.raisedAgainstMe]) {
+    for (final list in [provider.raisedByMe, provider.raisedAgainstMe, provider.locationList.items]) {
       for (final n in list) {
         if (n.id == widget.nc.id) return n;
       }
@@ -115,6 +118,8 @@ class _NcReviewScreenState extends State<NcReviewScreen> {
     try {
       await Future.wait([
         ncProvider.refreshRaisedByMe(),
+        // The other lists hold this NC too, with its old status.
+        ncProvider.fetchById(nc.id),
         context.read<DashboardProvider>().refreshAll(),
       ]);
     } catch (_) {
@@ -148,6 +153,7 @@ class _NcReviewScreenState extends State<NcReviewScreen> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
               children: [
+                NcStatusBanner(nc: nc),
                 NcDetailsHeader(nc: nc),
                 _Bubble(
                   align: Alignment.centerLeft,
@@ -248,19 +254,19 @@ class _NcReviewScreenState extends State<NcReviewScreen> {
           ),
           if (_awaitingReview(nc) && _isRaiser(context, nc))
             _buildActionBar(context, nc)
-          else if (_awaitingReview(nc) && !widget.readOnly)
-            Container(
-              width: double.infinity,
-              // + home-indicator inset, same as the action bar above.
-              padding: EdgeInsets.fromLTRB(12, 12, 12, 12 + MediaQuery.paddingOf(context).bottom),
-              color: Theme.of(context).colorScheme.surfaceContainerHighest,
-              child: Text(
-                'Waiting for the auditor to review your response.',
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.outline,
-                  fontSize: 12.5,
+          else if (nc.awaitsResponseFrom(context.read<AuthProvider>().user?.id))
+            // Opened as answered, but rejected or handed to this person meanwhile.
+            Padding(
+              padding: EdgeInsets.fromLTRB(12, 8, 12, 12 + MediaQuery.paddingOf(context).bottom),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  key: const ValueKey('nc-respond'),
+                  onPressed: () => Navigator.of(context).pushReplacement(
+                    MaterialPageRoute<void>(builder: (_) => NcResponseScreen(nc: nc)),
+                  ),
+                  child: const Text('Respond'),
                 ),
-                textAlign: TextAlign.center,
               ),
             ),
         ],

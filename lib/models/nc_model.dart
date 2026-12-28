@@ -174,6 +174,20 @@ class NcModel {
   /// The audit this NC was raised in no longer exists (the populated ref is null).
   bool get auditDeleted => auditId.isEmpty;
 
+  /// The stored [status] in plain words, as the web says it (NCThread.jsx's NC_STATUS_MEANING).
+  String get statusLabel => switch (status) {
+    'Raised' => 'Awaiting response',
+    'Response Submitted' => 'Response submitted',
+    'Verification' => 'Under verification',
+    _ => status,
+  };
+
+  /// Whether it is [employeeId]'s turn to answer: still waiting for a response,
+  /// and raised against them — the server refuses anybody else's
+  /// (nc.controller.js#respondToNC).
+  bool awaitsResponseFrom(String? employeeId) =>
+      status == 'Raised' && employeeId != null && employeeId == auditee.id;
+
   factory NcModel.fromJson(Map<String, dynamic> json) {
     final auditRef = json['auditId'];
     return NcModel(

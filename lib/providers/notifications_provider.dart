@@ -15,10 +15,34 @@ import '../models/notification_model.dart';
 class NotificationsProvider extends ChangeNotifier with WidgetsBindingObserver {
   final Dio _dio = DioClient.instance.dio;
 
+  /// How many are read at a time: the first page, and each "Load more".
+  static const pageSize = 20;
+  // The most rows the server hands out in one answer (notification.controller.js).
+  static const _maxReread = 100;
+
   bool isLoading = false;
   String? errorMessage;
+  bool isLoadingMore = false;
+  String? moreError;
   List<NotificationModel> notifications = [];
+
+  /// How many match the tab and the search, whatever has been loaded so far.
+  int? total;
   int unreadCount = 0;
+
+  /// The tab (all | unread | read) and the search text — both the server's to
+  /// answer, over every notification and not just the loaded ones.
+  String filter = 'all';
+  String query = '';
+  String? _nextCursor;
+  // A server that does not hand out cursors yet is paged by number instead.
+  bool _pagedByNumber = false;
+  bool get hasMore => _pagedByNumber ? notifications.length < (total ?? 0) : _nextCursor != null;
+  // The tab + search the rows on screen answer.
+  String? _shownFor;
+  String get _asking => '$filter|$query';
+  // Every read of the list takes a number; only the newest may land.
+  int _seq = 0;
   bool _listening = false;
   // Stored so stopListening can remove exactly these two closures — Audits-
   // Provider and NcProvider also register their own 'new_notification'
@@ -49,9 +73,17 @@ class NotificationsProvider extends ChangeNotifier with WidgetsBindingObserver {
         // time the live event lands. It is listed, counted and announced once.
         final known = incoming.id.isNotEmpty && notifications.any((n) => n.id == incoming.id);
         if (known) return;
-        notifications = [incoming, ...notifications];
+        final listLoaded = notifications.isNotEmpty;
+        // Under a search or the "Read" tab it does not belong on top.
+        if (query.isEmpty && (filter == 'all' || filter == (incoming.isRead ? 'read' : 'unread'))) {
+          notifications = [incoming, ...notifications];
+          if (total != null) total = total! + 1;
+        }
         if (!incoming.isRead) unreadCount += 1;
         notifyListeners();
+        // The event carries only its own text; the re-read adds the NC's status,
+        // here and on the older rows about the same NC.
+        if (listLoaded && incoming.type.startsWith('nc_')) unawaited(refreshLoaded());
         unawaited(_showLiveBanner(map));
       }
     };
@@ -76,7 +108,7 @@ class NotificationsProvider extends ChangeNotifier with WidgetsBindingObserver {
   void _catchUp() {
     unawaited(fetchUnreadCount());
     // Only a list somebody already loaded: it is what would show stale rows.
-    if (notifications.isNotEmpty) unawaited(fetchNotifications());
+    if (notifications.isNotEmpty) unawaited(refreshLoaded());
   }
 
   // Real-time heads-up, on top of the badge, for the moments FCM can't cover
@@ -157,9 +189,17 @@ class NotificationsProvider extends ChangeNotifier with WidgetsBindingObserver {
     stopListening();
     _epoch++;
     notifications = [];
+    total = null;
+    _nextCursor = null;
+    _pagedByNumber = false;
+    _shownFor = null;
+    filter = 'all';
+    query = '';
     unreadCount = 0;
     errorMessage = null;
+    moreError = null;
     isLoading = false;
+    isLoadingMore = false;
     notifyListeners();
   }
 
@@ -183,34 +223,146 @@ class NotificationsProvider extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// The screen was opened: everything, newest first, without the search and tab
+  /// it was last left with.
+  Future<void> open() {
+    filter = 'all';
+    query = '';
+    return fetchNotifications();
+  }
+
+  /// Another tab and/or search text, from its first page.
+  Future<void> setNarrowing({String? filter, String? query}) async {
+    final nextFilter = filter ?? this.filter;
+    final nextQuery = (query ?? this.query).trim();
+    if (nextFilter == this.filter && nextQuery == this.query) return;
+    this.filter = nextFilter;
+    this.query = nextQuery;
+    await fetchNotifications();
+  }
+
+  Future<Map<String, dynamic>> _read({required int limit, String? cursor, int? page}) async {
+    final res = await _dio.get(
+      ApiConstants.notifications,
+      queryParameters: {
+        'limit': limit,
+        if (filter != 'all') 'status': filter,
+        if (query.isNotEmpty) 'q': query,
+        'cursor': ?cursor,
+        'page': ?page,
+      },
+    );
+    return Map<String, dynamic>.from(res.data as Map);
+  }
+
+  List<NotificationModel> _rowsOf(Map<String, dynamic> body) => (body['data'] as List? ?? [])
+      .whereType<Map>()
+      .map((e) => NotificationModel.fromJson(Map<String, dynamic>.from(e)))
+      .toList();
+
+  /// The first [pageSize]. Rows already on screen stay until the answer lands.
   Future<void> fetchNotifications() async {
     final epoch = _epoch;
+    final seq = ++_seq;
+    bool stale() => epoch != _epoch || seq != _seq;
     isLoading = true;
+    isLoadingMore = false;
     errorMessage = null;
+    moreError = null;
     notifyListeners();
     try {
-      final res = await _dio.get(ApiConstants.notifications);
-      if (epoch != _epoch) return;
-      notifications = (res.data['data'] as List? ?? [])
-          .whereType<Map>()
-          .map((e) => NotificationModel.fromJson(Map<String, dynamic>.from(e)))
-          .toList();
-      unreadCount = notifications.where((n) => !n.isRead).length;
-    } on DioException catch (e) {
-      if (epoch == _epoch) {
-        errorMessage = extractErrorMessage(
-          e,
-          fallback: 'Could not load notifications.',
-        );
-      }
+      final body = await _read(limit: pageSize);
+      if (stale()) return;
+      _show(body, _rowsOf(body));
     } catch (e, st) {
-      debugPrint('NotificationsProvider.fetchNotifications: unreadable answer: $e\n$st');
-      if (epoch == _epoch) errorMessage = 'Could not load notifications.';
+      if (stale()) return;
+      debugPrint('NotificationsProvider.fetchNotifications failed: $e\n$st');
+      const fallback = 'Could not load notifications.';
+      errorMessage = e is DioException ? extractErrorMessage(e, fallback: fallback) : fallback;
+      // What is on screen answers the previous tab / search, not this one.
+      if (_shownFor != _asking) notifications = [];
     } finally {
-      if (epoch == _epoch) {
+      if (!stale()) {
         isLoading = false;
         notifyListeners();
       }
+    }
+  }
+
+  void _show(Map<String, dynamic> body, List<NotificationModel> rows, {bool keepCursor = false}) {
+    notifications = rows;
+    total = (body['total'] as num?)?.toInt() ?? rows.length;
+    _shownFor = _asking;
+    _pagedByNumber = !body.containsKey('nextCursor');
+    if (!keepCursor) _nextCursor = body['nextCursor']?.toString();
+    final unread = (body['unreadCount'] as num?)?.toInt();
+    if (unread != null) {
+      unreadCount = unread;
+    } else if (hasMore) {
+      unawaited(fetchUnreadCount()); // an older server, and these rows are not all of them
+    } else if (filter == 'all' && query.isEmpty) {
+      unreadCount = rows.where((n) => !n.isRead).length;
+    }
+  }
+
+  /// The next [pageSize] under what is on screen — "Load more". The server
+  /// continues from the last row, so what arrived or was read meanwhile repeats
+  /// and skips nothing.
+  Future<void> loadMore() async {
+    final cursor = _nextCursor;
+    if (!hasMore || isLoading || isLoadingMore) return;
+    final epoch = _epoch;
+    final seq = ++_seq;
+    bool stale() => epoch != _epoch || seq != _seq;
+    isLoadingMore = true;
+    moreError = null;
+    notifyListeners();
+    try {
+      final body = await _read(
+        limit: pageSize,
+        cursor: cursor,
+        page: _pagedByNumber ? notifications.length ~/ pageSize + 1 : null,
+      );
+      if (stale()) return;
+      final have = {for (final n in notifications) n.id};
+      _show(body, [...notifications, ..._rowsOf(body).where((n) => !have.contains(n.id))]);
+    } catch (e) {
+      if (!stale()) moreError = 'Could not load more notifications.';
+    } finally {
+      if (!stale()) {
+        isLoadingMore = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  /// The rows on screen read again in place — after an NC was opened, on a live
+  /// event, on coming back to the app: no spinner, the scroll position stays, and
+  /// a failure keeps what is shown.
+  Future<void> refreshLoaded() async {
+    if (isLoading) return; // a first page is on its way already
+    final epoch = _epoch;
+    final seq = ++_seq;
+    if (isLoadingMore) {
+      isLoadingMore = false; // superseded; its button comes back
+      notifyListeners();
+    }
+    try {
+      final body = await _read(limit: notifications.length.clamp(pageSize, _maxReread));
+      if (epoch != _epoch || seq != _seq) return;
+      final fresh = _rowsOf(body);
+      final end = fresh.isEmpty ? null : fresh.last.createdAt;
+      if (notifications.length > _maxReread && body['nextCursor'] != null && end != null) {
+        // Only the top was read again: the older rows, and the cursor under them, stay.
+        final have = {for (final n in fresh) n.id};
+        final tail = notifications.where((n) => !have.contains(n.id) && !(n.createdAt?.isAfter(end) ?? true));
+        _show(body, [...fresh, ...tail], keepCursor: true);
+      } else {
+        _show(body, fresh);
+      }
+      notifyListeners();
+    } catch (e) {
+      debugPrint('NotificationsProvider.refreshLoaded failed: $e');
     }
   }
 

@@ -7,7 +7,6 @@ import '../../core/theme/app_colors.dart';
 import '../../core/utils/formatters.dart';
 import '../../models/nc_model.dart';
 import '../../models/nc_report_model.dart';
-import '../../providers/auth_provider.dart';
 import '../../providers/list_view_memory.dart';
 import '../../providers/nc_paged_list.dart';
 import '../../providers/nc_provider.dart';
@@ -18,26 +17,7 @@ import '../../widgets/max_width_scroll.dart';
 import '../../widgets/nc_page_footer.dart';
 import '../../widgets/report_tiles.dart';
 import '../../widgets/status_badge.dart';
-import '../nc/nc_response_screen.dart';
-import '../nc/nc_review_screen.dart';
-
-/// Opens an NC from the Final Report. Everyone the report hands an NC to may
-/// READ its thread (the server lets Full Access, planners and members/leaders of
-/// the NC's place open it), so that is what a tap does — the review screen in
-/// read-only mode, whose Approve / Reject bar still only ever appears for the
-/// NC's own raiser. The NC's own auditee, on an NC still waiting for their
-/// answer, goes straight to the response form instead, as from the NC tab.
-void openNcFromReport(BuildContext context, NcModel nc) {
-  final me = context.read<AuthProvider>().user?.id;
-  final respond = nc.status == 'Raised' && me != null && me == nc.auditee.id;
-  Navigator.of(context).push(
-    MaterialPageRoute(
-      builder: (_) => respond
-          ? NcResponseScreen(nc: nc)
-          : NcReviewScreen(nc: nc, readOnly: true),
-    ),
-  );
-}
+import '../nc/nc_open.dart';
 
 /// The Final Report's NCs tab: the six NC tiles (each a tap-filter by the NC ids
 /// it counted), search, "Group by location" and the NC list — every NC the
@@ -681,7 +661,7 @@ class _NcReportCard extends StatelessWidget {
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => openNcFromReport(context, nc),
+        onTap: () => openNc(context, nc),
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Column(

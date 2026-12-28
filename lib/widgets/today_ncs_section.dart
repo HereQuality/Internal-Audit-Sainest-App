@@ -2,8 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/theme/app_colors.dart';
 import '../models/nc_model.dart';
-import '../screens/nc/nc_response_screen.dart';
-import '../screens/nc/nc_review_screen.dart';
+import '../screens/nc/nc_open.dart';
 import 'status_badge.dart';
 
 DateTime _dayOnly(DateTime d) => DateTime(d.year, d.month, d.day);
@@ -193,14 +192,7 @@ class _NcListCard extends StatelessWidget {
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        // Same tap rule as nc_list_screen.dart's "against me" list — still
-        // Raised (or reopened after a rejection, which goes right back to
-        // Raised) needs a response; anything past that is view/track only.
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => nc.status == 'Raised' ? NcResponseScreen(nc: nc) : NcReviewScreen(nc: nc),
-          ),
-        ),
+        onTap: () => openNc(context, nc),
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Row(

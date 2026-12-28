@@ -435,7 +435,7 @@ void main() {
       ];
       // Skipped audits are listed once Skipped is among the statuses asked for.
       env.memory.screen('nc-at-location').extra['filters'] = const AtLocationFilters(statuses: [...kAtLocationDefaultStatuses, 'Skipped']);
-      await env.openTab(tester);
+      await env.openTab(tester, height: 1200);
 
       Finder inCard(String id, Finder f) => find.descendant(of: find.byKey(ValueKey('at-location-$id')), matching: f);
 

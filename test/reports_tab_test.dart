@@ -734,8 +734,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(NcReviewScreen), findsOneWidget);
-      expect(tester.widget<NcReviewScreen>(find.byType(NcReviewScreen)).readOnly, isTrue);
-      expect(find.text('Waiting for the auditor to review your response.'), findsNothing);
+      expect(find.textContaining('You have responded'), findsNothing);
       expect(find.text('Approve & Close'), findsNothing);
     });
 

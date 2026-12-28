@@ -128,6 +128,9 @@ class ApiConstants {
 
   static const ncsRaised = '/ncs/raised'; // auditor: NCs I raised
   static const ncsMine = '/ncs/mine'; // auditee: NCs raised against me
+  // Every NC raised at the caller's own places, always paged, with the tile counts
+  // (nc.controller.js#getNCsAtMyLocation).
+  static const ncsAtMyLocation = '/ncs/at-my-location';
   static const ncsAtsSummary =
       '/ncs/ats-summary'; // auditee: dashboard tallies (nc.controller.js#getAtsSummary)
   // NC Monitoring's six tiles + the ids behind each (nc.controller.js#

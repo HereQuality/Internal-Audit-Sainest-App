@@ -8,6 +8,7 @@ import 'package:internal_audit_app/core/constants/api_constants.dart';
 import 'package:internal_audit_app/core/network/dio_client.dart';
 import 'package:internal_audit_app/core/network/socket_service.dart';
 import 'package:internal_audit_app/core/theme/app_theme.dart';
+import 'package:internal_audit_app/models/user_model.dart';
 import 'package:internal_audit_app/providers/audits_provider.dart';
 import 'package:internal_audit_app/providers/auth_provider.dart';
 import 'package:internal_audit_app/providers/dashboard_provider.dart';
@@ -71,7 +72,9 @@ void main() {
           ChangeNotifierProvider<AuditsProvider>.value(value: audits),
           ChangeNotifierProvider<DashboardProvider>.value(value: dash),
           ChangeNotifierProvider<NcProvider>.value(value: ncs),
-          ChangeNotifierProvider(create: (_) => AuthProvider()),
+          ChangeNotifierProvider(
+            create: (_) => AuthProvider()..user = UserModel.fromJson({'_id': 'me', 'roleType': 'Employee', 'employeeName': 'Me'}),
+          ),
           ChangeNotifierProvider(create: (_) => FilterOptionsProvider()),
           ChangeNotifierProvider<ListViewMemory>.value(value: memory),
         ],
@@ -442,7 +445,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byType(NcReviewScreen), findsOneWidget);
-      expect(tester.widget<NcReviewScreen>(find.byType(NcReviewScreen)).readOnly, isTrue);
+      expect(find.textContaining('to respond.'), findsWidgets);
     });
 
     testWidgets('an NC past its due day that is not closed is marked Overdue', (tester) async {

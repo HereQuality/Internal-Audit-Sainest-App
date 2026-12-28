@@ -171,6 +171,7 @@ class NcPagedList {
     this.pageParams = const {},
     this.fixedIds,
     this.pager = false,
+    this.serverBuckets = false,
   });
 
   static const pageSize = 20;
@@ -214,6 +215,14 @@ class NcPagedList {
   /// page 1; [refreshLoaded] re-reads only the page on screen. Off for a list
   /// that scrolls (the Final Report's NCs tab, a place's NCs).
   final bool pager;
+
+  /// The endpoint takes the bucket itself (`bucket=`, GET /ncs/at-my-location), so a bucket
+  /// chip is read page by page like any other narrowing instead of by ids.
+  final bool serverBuckets;
+
+  /// The tile counts an answer carried (only GET /ncs/at-my-location sends them): over the
+  /// filters and the search, whatever chip is picked — so they stay while a chip changes.
+  NcTileStats? counts;
 
   List<NcModel> items = [];
 
@@ -268,7 +277,7 @@ class NcPagedList {
   /// Whether the list is read by id (a bucket chip, tile picks, a fixed set).
   bool get idsMode => _ids != null;
 
-  bool get _usesIds => fixedIds != null || _bucketKeys.isNotEmpty;
+  bool get _usesIds => fixedIds != null || (!serverBuckets && _bucketKeys.isNotEmpty);
 
   Set<String> get _bucketKeys => {...tiles, ?ncBucketOfChip(chip)};
 
@@ -312,12 +321,21 @@ class NcPagedList {
     windowPage = null;
   }
 
+  /// Puts a copy of an NC that was just read from the server in place of the one
+  /// listed, if it is listed — what a screen resolves from the list is then never
+  /// older than what it was opened with.
+  void replace(NcModel nc) {
+    final index = items.indexWhere((n) => n.id == nc.id);
+    if (index != -1) items = [...items]..[index] = nc;
+  }
+
   /// Back to empty and to the "All", no-search default — on logout.
   void reset() {
     _seq++;
     chip = 'All';
     search = '';
     tiles = const {};
+    counts = null;
     _clear();
   }
 
@@ -326,10 +344,11 @@ class NcPagedList {
   Map<String, dynamic> _params({bool withSearch = true}) => {
     ...?filters(),
     ...ncChipQuery(chip, raised: raised).params,
+    if (serverBuckets && _bucketKeys.isNotEmpty) 'bucket': _bucketKeys.join(','),
     if (withSearch && search.isNotEmpty) 'search': search,
   };
 
-  Future<({List<NcModel> rows, int? total, int? totalNcs, bool plain, int? page})> _get(
+  Future<({List<NcModel> rows, int? total, int? totalNcs, bool plain, int? page, NcTileStats? counts})> _get(
     Map<String, dynamic> params,
   ) async {
     final res = await dio.get(path, queryParameters: params);
@@ -338,6 +357,7 @@ class NcPagedList {
     int? total;
     int? totalNcs;
     int? page;
+    NcTileStats? counts;
     var plain = false;
     if (data == null) {
       raw = const [];
@@ -352,6 +372,7 @@ class NcPagedList {
       total = (data['total'] as num?)?.toInt();
       totalNcs = (data['totalNcs'] as num?)?.toInt();
       page = (data['page'] as num?)?.toInt();
+      counts = NcTileStats.tryParse(data['counts']);
     } else {
       throw const FormatException('Unexpected NC list answer');
     }
@@ -359,7 +380,7 @@ class NcPagedList {
       for (final e in raw)
         if (e is Map) NcModel.fromJson(Map<String, dynamic>.from(e)),
     ];
-    return (rows: rows, total: total, totalNcs: totalNcs, plain: plain, page: page);
+    return (rows: rows, total: total, totalNcs: totalNcs, plain: plain, page: page, counts: counts);
   }
 
   /// Pages `from.pages + 1 .. untilPage` of the plain (server-paged) list,
@@ -375,6 +396,7 @@ class NcPagedList {
       final next = page + 1;
       final r = await _get({..._params(), ...pageParams, 'page': next, 'limit': pageSize});
       if (stale()) return null;
+      counts = r.counts ?? counts;
       for (final n in r.rows) {
         if (seen.add(n.id)) items.add(n);
       }

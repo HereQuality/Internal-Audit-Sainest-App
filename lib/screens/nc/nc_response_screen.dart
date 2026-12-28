@@ -1,16 +1,19 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/snackbar.dart';
 import '../../models/nc_model.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/dashboard_provider.dart';
 import '../../providers/nc_provider.dart';
 import '../../widgets/nc_details_header.dart';
 import '../../widgets/photo_picker_sheet.dart';
 import '../../widgets/photo_viewer.dart';
+import 'nc_review_screen.dart';
 
 /// Auditee: submit the 4-field corrective-action response — mirrors the
 /// web app's Auditee.jsx RespondModal exactly (same field order, same
@@ -44,23 +47,84 @@ class _NcResponseScreenState extends State<NcResponseScreen> {
   final List<File> _photos = [];
   bool _isSubmitting = false;
 
+  // Set when it turned out not to be this person's turn any more while they had already
+  // typed: the text stays on screen, but there is nothing left to submit it to.
+  bool _tooLate = false;
+
+  // The NC as last read: what it was opened with, then the server's own copy.
+  late NcModel _nc = widget.nc;
+
   @override
   void initState() {
     super.initState();
-    // Pre-fill from the last submitted attempt (most recent responseHistory
-    // cycle) so a resubmission after rejection edits what was already
-    // written instead of retyping from a blank form — mirrors the web
-    // app's Auditee.jsx RespondModal. Empty responseHistory (this NC has
-    // never been responded to yet) leaves everything blank, unchanged.
-    if (widget.nc.responseHistory.isNotEmpty) {
-      final last = widget.nc.responseHistory.last;
-      _controllers['correctionAction']!.text = last.correctionAction ?? '';
-      _controllers['rootCause']!.text = last.rootCause ?? '';
-      _controllers['correctiveAction']!.text = last.correctiveAction ?? '';
-      _controllers['preventiveAction']!.text = last.preventiveAction ?? '';
-      _existingPhotos.addAll(last.photos);
-    }
+    _prefill();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkStillWaiting());
   }
+
+  // Pre-fill from the last submitted attempt (most recent responseHistory
+  // cycle) so a resubmission after rejection edits what was already
+  // written instead of retyping from a blank form — mirrors the web
+  // app's Auditee.jsx RespondModal. Empty responseHistory (this NC has
+  // never been responded to yet) leaves everything blank, unchanged.
+  void _prefill() {
+    final answers = _lastAnswers(_nc);
+    for (final f in _fields) {
+      _controllers[f.$1]!.text = answers[f.$1]!;
+    }
+    _existingPhotos
+      ..clear()
+      ..addAll(_lastPhotos(_nc));
+  }
+
+  static Map<String, String> _lastAnswers(NcModel nc) {
+    final last = nc.responseHistory.lastOrNull;
+    return {
+      'correctionAction': last?.correctionAction ?? '',
+      'rootCause': last?.rootCause ?? '',
+      'correctiveAction': last?.correctiveAction ?? '',
+      'preventiveAction': last?.preventiveAction ?? '',
+    };
+  }
+
+  static List<String> _lastPhotos(NcModel nc) => nc.responseHistory.lastOrNull?.photos ?? const [];
+
+  /// Whether the form still holds only what [_prefill] put there.
+  bool get _untouched {
+    final answers = _lastAnswers(_nc);
+    return _photos.isEmpty &&
+        listEquals(_existingPhotos, _lastPhotos(_nc)) &&
+        _fields.every((f) => _controllers[f.$1]!.text == answers[f.$1]);
+  }
+
+  /// The list this was opened from may be older than the NC: one answered meanwhile (on the
+  /// web, on another phone) or given to somebody else shows its thread instead of asking for
+  /// the response again. Anything typed by then is kept on screen.
+  Future<void> _checkStillWaiting() async {
+    if (!mounted) return;
+    final fresh = await context.read<NcProvider>().fetchById(widget.nc.id);
+    if (!mounted || fresh == null || _isSubmitting) return;
+    final untouched = _untouched;
+    if (!fresh.awaitsResponseFrom(context.read<AuthProvider>().user?.id)) {
+      // Not over a photo or a dialog that is open on top of the form.
+      if (untouched && (ModalRoute.of(context)?.isCurrent ?? false)) {
+        _showThread(fresh);
+      } else {
+        setState(() {
+          _nc = fresh;
+          _tooLate = true;
+        });
+      }
+      return;
+    }
+    setState(() {
+      _nc = fresh;
+      if (untouched) _prefill();
+    });
+  }
+
+  void _showThread(NcModel nc) => Navigator.of(context).pushReplacement(
+    MaterialPageRoute<void>(builder: (_) => NcReviewScreen(nc: nc)),
+  );
 
   @override
   void dispose() {
@@ -114,7 +178,11 @@ class _NcResponseScreenState extends State<NcResponseScreen> {
     // refresh to show "Response Submitted" right away (same pattern as
     // nc_review_screen.dart's _handle; the loaded pages are re-read in place).
     try {
-      await Future.wait([ncProvider.refreshAgainstMe(), dashboardProvider.refreshAll()]);
+      await Future.wait([
+        ncProvider.refreshAgainstMe(),
+        ncProvider.fetchById(widget.nc.id), // the location list holds it too
+        dashboardProvider.refreshAll(),
+      ]);
     } catch (_) {
       // The response itself is saved; a failed refresh must not leave the
       // button stuck on "submitting" — the lists refresh on their next load.
@@ -149,12 +217,13 @@ class _NcResponseScreenState extends State<NcResponseScreen> {
         _confirmLeaveWhileSubmitting(context);
       },
       child: Scaffold(
-      appBar: AppBar(title: Text('Respond — ${widget.nc.ncId}')),
+      appBar: AppBar(title: Text('Respond — ${_nc.ncId}')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
         children: [
-          NcDetailsHeader(nc: widget.nc),
-          if (widget.nc.reopenCount > 0 && (widget.nc.verificationNote ?? '').isNotEmpty) ...[
+          NcStatusBanner(nc: _nc),
+          NcDetailsHeader(nc: _nc),
+          if (_nc.reopenCount > 0 && (_nc.verificationNote ?? '').isNotEmpty) ...[
             const SizedBox(height: 14),
             Container(
               padding: const EdgeInsets.all(12),
@@ -170,7 +239,7 @@ class _NcResponseScreenState extends State<NcResponseScreen> {
                       children: [
                         Text('Your previous response was rejected', style: TextStyle(color: AppColors.readable(context, AppColors.red), fontWeight: FontWeight.w700)),
                         const SizedBox(height: 2),
-                        Text(widget.nc.verificationNote!, style: TextStyle(color: AppColors.readable(context, AppColors.red))),
+                        Text(_nc.verificationNote!, style: TextStyle(color: AppColors.readable(context, AppColors.red))),
                         const SizedBox(height: 2),
                         Text(
                           "Your last answers are pre-filled below — edit what's needed and resubmit.",
@@ -282,6 +351,12 @@ class _NcResponseScreenState extends State<NcResponseScreen> {
             ],
           ),
           const SizedBox(height: 20),
+          if (_tooLate) ...[
+            const Text('This NC is no longer waiting for your response, so this cannot be submitted. '
+                'Your text is still here if you want to copy it.'),
+            const SizedBox(height: 10),
+            FilledButton(onPressed: () => _showThread(_nc), child: const Text('See the NC')),
+          ] else
           FilledButton(
             onPressed: _isSubmitting ? null : _submit,
             child: _isSubmitting

@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../core/theme/app_colors.dart';
 import '../core/utils/formatters.dart';
+import '../core/utils/nc_timeliness.dart';
 import '../models/nc_model.dart';
+import '../providers/auth_provider.dart';
 import 'status_badge.dart';
 
 /// widgets/nc_details_header.dart
@@ -46,7 +49,6 @@ class NcDetailsHeader extends StatelessWidget {
             spacing: 6,
             runSpacing: 6,
             children: [
-              StatusBadge(label: nc.status, color: AppColors.forNcStatus(nc.status)),
               StatusBadge(
                 label: nc.severity,
                 color: nc.severity == 'Major' ? AppColors.red : AppColors.amber,
@@ -82,6 +84,84 @@ class NcDetailsHeader extends StatelessWidget {
             const SizedBox(height: 2),
             Text(nc.description, style: const TextStyle(fontSize: 13.5)),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Where the NC stands and who has to act next, in the status's own colour — the first
+/// thing both NC screens say, worded for the person reading it.
+class NcStatusBanner extends StatelessWidget {
+  final NcModel nc;
+
+  const NcStatusBanner({super.key, required this.nc});
+
+  static String _next(NcModel nc, String? myId) {
+    final iAnswer = myId != null && myId == nc.auditee.id;
+    final iReview = myId != null && myId == nc.raisedBy.id;
+    return switch (nc.status) {
+      'Closed' => nc.completionDate == null
+          ? 'The response was approved.'
+          : 'The response was approved on ${Formatters.date(nc.completionDate)}.',
+      'Response Submitted' || 'Verification' => iReview
+          ? 'Check the response below, then approve or reject it.'
+          : iAnswer
+          ? 'You have responded. Waiting for ${nc.raisedBy.name} to review it.'
+          : '${nc.auditee.name} has responded. Waiting for ${nc.raisedBy.name} to review it.',
+      _ => iAnswer
+          ? (nc.reopenCount > 0 ? 'Your last response was rejected. Please respond again.' : 'Your response is needed.')
+          : 'Waiting for ${nc.auditee.name} to respond${nc.reopenCount > 0 ? ' again' : ''}.',
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final raw = AppColors.forNcStatus(nc.status);
+    final color = AppColors.readable(context, raw);
+    final overdue = computeNcTimeliness(
+      startDate: nc.startDate ?? nc.targetDate,
+      targetDate: nc.targetDate,
+      completionDate: nc.completionDate,
+    ).verdict == NcTimelinessVerdict.overdue;
+    return Container(
+      key: const ValueKey('nc-status-banner'),
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: raw.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: raw.withValues(alpha: 0.45)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(switch (nc.status) {
+            'Closed' => Icons.check_circle,
+            'Response Submitted' => Icons.mark_chat_read_outlined,
+            'Verification' => Icons.fact_check_outlined,
+            _ => Icons.error_outline,
+          }, color: color),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(nc.statusLabel, style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: color)),
+                    if (overdue && nc.status != 'Closed') const StatusBadge(label: 'Overdue', color: AppColors.red),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(_next(nc, context.read<AuthProvider>().user?.id), style: const TextStyle(fontSize: 13.5)),
+              ],
+            ),
+          ),
         ],
       ),
     );

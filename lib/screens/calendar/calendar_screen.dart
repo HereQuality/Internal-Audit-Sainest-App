@@ -17,8 +17,7 @@ import '../../widgets/empty_state.dart';
 import '../../widgets/filter_sheet.dart';
 import '../../widgets/month_calendar.dart';
 import '../audits/audit_detail_screen.dart';
-import '../nc/nc_response_screen.dart';
-import '../nc/nc_review_screen.dart';
+import '../nc/nc_open.dart';
 
 /// The single calendar both Auditor and Auditee mode push from app_shell.dart's
 /// app-bar calendar icon — the phone's twin of the web Calendar.jsx. One shared
@@ -309,14 +308,6 @@ class _CalendarScreenState extends State<CalendarScreen> {
   /// Respond to an NC waiting for my answer, review one waiting for a decision —
   /// the same two screens the NC list opens. Another person's NC that is still
   /// waiting for their answer (All Members) is only viewed.
-  void _openNc(NcModel nc) {
-    final selfId = _audits.selfEmployeeId;
-    final route = CalendarNcCard.canRespond(nc, selfId)
-        ? MaterialPageRoute<void>(builder: (_) => NcResponseScreen(nc: nc))
-        : MaterialPageRoute<void>(builder: (_) => NcReviewScreen(nc: nc, readOnly: nc.status == 'Raised'));
-    Navigator.of(context).push(route);
-  }
-
   List<CalendarEntry> _entriesFor(AuditsProvider audits, NcProvider ncs) {
     if (!identical(_memoMine, audits.calendarAudits) ||
         !identical(_memoLocation, audits.calendarAtMyLocation) ||
@@ -519,7 +510,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                   layers: _layers,
                   selfEmployeeId: audits.selfEmployeeId,
                   onOpenAudit: _openAudit,
-                  onOpenNc: _openNc,
+                  onOpenNc: (nc) => openNc(context, nc),
                 ),
               ),
             ),

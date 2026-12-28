@@ -6,8 +6,7 @@ import '../../providers/auth_provider.dart';
 import '../../providers/maintenance_provider.dart';
 import '../../providers/nc_provider.dart';
 import '../../screens/audits/audit_detail_screen.dart';
-import '../../screens/nc/nc_response_screen.dart';
-import '../../screens/nc/nc_review_screen.dart';
+import '../../screens/nc/nc_open.dart';
 import '../../screens/support/ticket_detail_screen.dart';
 
 /// Global navigator access for code with no BuildContext of its own — a
@@ -80,13 +79,14 @@ String? notificationPayloadRecipient(String? payload) {
 // audit id and open straight into the scoring workspace; nc_* types carry
 // an NC id, which needs a round-trip to GET /ncs/:id first (a
 // notification only ever ships the bare id, not the full NcModel the NC
-// screens need — see NcProvider#fetchById) before landing on whichever of
-// Respond/Review fits its current status, same split nc_list_screen.dart's
-// "against me" list already uses; ticket_* types carry the ticket's Mongo
+// screens need — see NcProvider#fetchById) before landing on Respond when it is
+// this person's turn to answer, else on the Review thread (an NC already
+// answered or closed, and the auditor's side of one that is not); ticket_* types carry the ticket's Mongo
 // id and open its chat thread, which fetches itself (TicketDetailScreen).
 // Every way a notification can be tapped — the in-app list, an OS-tray
 // (local) notification, an FCM tap, a cold start — lands here, so a ticket
-// notification opens the same screen whichever of them delivered it.
+// notification opens the same screen whichever of them delivered it. The future
+// completes when the opened screen is left.
 // Summary digests (morning_summary/
 // evening_summary) and anything else unrecognized are a deliberate no-op
 // — there's no single record to land on, same as the web app's own
@@ -98,27 +98,27 @@ Future<void> openNotificationTarget(
 }) async {
   if (referenceId == null || referenceId.isEmpty) return;
   if (type.startsWith('audit_')) {
-    Navigator.of(context).push(
-      MaterialPageRoute(
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
         builder: (_) => AuditDetailScreen(auditId: referenceId),
       ),
     );
     return;
   }
   if (type.startsWith('ticket_')) {
-    _openTicket(context, referenceId);
+    await _openTicket(context, referenceId);
     return;
   }
   if (type.startsWith('nc_')) {
     final nc = await context.read<NcProvider>().fetchById(referenceId);
-    if (!context.mounted || nc == null) return;
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => nc.status == 'Raised'
-            ? NcResponseScreen(nc: nc)
-            : NcReviewScreen(nc: nc),
-      ),
-    );
+    if (!context.mounted) return;
+    if (nc == null) {
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('Could not open this NC. Please try again.')));
+      return;
+    }
+    await openNc(context, nc);
   }
 }
 
@@ -128,7 +128,7 @@ Future<void> openNotificationTarget(
 // while one is already on top therefore replaces that screen instead of
 // stacking on it, and a tap for the very ticket already on screen (the
 // thread is live, nothing to reload) does nothing.
-void _openTicket(BuildContext context, String ticketId) {
+Future<void> _openTicket(BuildContext context, String ticketId) async {
   final navigator = Navigator.of(context);
   // popUntil that returns true straight away pops nothing — it's just the
   // public way to read the top route's name/arguments.
@@ -141,9 +141,9 @@ void _openTicket(BuildContext context, String ticketId) {
   if (ticketOnTop && top?.settings.arguments == ticketId) return;
   final route = TicketDetailScreen.route(ticketId);
   if (ticketOnTop) {
-    navigator.pushReplacement(route);
+    await navigator.pushReplacement(route);
   } else {
-    navigator.push(route);
+    await navigator.push(route);
   }
 }
 

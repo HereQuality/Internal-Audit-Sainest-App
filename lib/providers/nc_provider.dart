@@ -102,6 +102,9 @@ class NcProvider extends ChangeNotifier with AuditFilterScope {
     _selfEmployeeId = null;
     raisedList.reset();
     mineList.reset();
+    locationList.reset();
+    locationNcFilters = const {};
+    locationNcsInUse = false;
     againstMeAll = [];
     againstMeAllInUse = false;
     calendarNcs = [];
@@ -172,6 +175,23 @@ class NcProvider extends ChangeNotifier with AuditFilterScope {
     loadStats: _mineStatsFor,
     pager: true,
   );
+
+  /// Every NC raised at the person's own places (the "NCs at My Location" view), under
+  /// filters of its own ([locationNcFilters], set by the view) — not the shared ones, whose
+  /// people picks mean nothing here.
+  late final NcPagedList locationList = NcPagedList(
+    dio: _dio,
+    path: ApiConstants.ncsAtMyLocation,
+    failure: 'Could not load the NCs at your location.',
+    filters: () => locationNcFilters,
+    epoch: () => _epoch,
+    onChanged: notifyListeners,
+    serverBuckets: true,
+  );
+  Map<String, dynamic> locationNcFilters = const {};
+
+  /// The view is on screen, so a live update re-reads it.
+  bool locationNcsInUse = false;
 
   late final NcPagedList reportList = NcPagedList(
     dio: _dio,
@@ -393,6 +413,7 @@ class NcProvider extends ChangeNotifier with AuditFilterScope {
           refreshRaisedByMe();
           fetchRaisedStats();
           refreshAgainstMe();
+          if (locationNcsInUse) locationList.refreshLoaded();
           if (calendarInUse) fetchCalendarNcs();
           _refreshReports();
         });
@@ -936,6 +957,13 @@ class NcProvider extends ChangeNotifier with AuditFilterScope {
       if (epoch != _epoch) return null;
       final nc = NcModel.fromJson(Map<String, dynamic>.from(res.data['data']));
       activeNc = nc;
+      // The lists may still hold this NC as it was when they were loaded (nobody
+      // tells the auditee about their OWN response, e.g. one given on the web), and
+      // NcReviewScreen reads it from them: a notification tap then said "waiting
+      // for the auditee to respond" about an NC that had been answered.
+      raisedList.replace(nc);
+      mineList.replace(nc);
+      locationList.replace(nc);
       notifyListeners();
       return nc;
     } on DioException {
