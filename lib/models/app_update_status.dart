@@ -36,13 +36,17 @@ class AppUpdateStatus {
     softMessage: '',
   );
 
-  factory AppUpdateStatus.fromJson(Map<String, dynamic> json) {
+  /// [platform] ("android" | "ios"): each store has its own minimum / latest version, in `platforms`. An older
+  /// server sends one pair for both at the top level.
+  factory AppUpdateStatus.fromJson(Map<String, dynamic> json, {String? platform}) {
+    final platforms = json['platforms'];
+    final own = platforms is Map && platforms[platform] is Map ? platforms[platform] as Map : json;
     DateTime? parseDate(dynamic value) => value is String ? DateTime.tryParse(value) : null;
     return AppUpdateStatus(
       isActive: json['isActive'] == true,
-      minVersion: (json['minVersion'] as String?) ?? '',
+      minVersion: (own['minVersion'] as String?) ?? '',
       message: (json['message'] as String?) ?? '',
-      latestVersion: (json['latestVersion'] as String?) ?? '',
+      latestVersion: (own['latestVersion'] as String?) ?? '',
       softMessage: (json['softMessage'] as String?) ?? '',
       updatedAt: parseDate(json['updatedAt']),
     );

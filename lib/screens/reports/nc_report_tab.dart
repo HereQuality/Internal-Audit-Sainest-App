@@ -250,7 +250,7 @@ class _NcReportTabState extends State<NcReportTab> {
         child: ListView(
           controller: _scroll,
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.only(bottom: 24),
+          padding: EdgeInsets.only(bottom: 24 + MediaQuery.paddingOf(context).bottom),
           children: [
             if (stats != null && stats.hasBuckets)
               Padding(

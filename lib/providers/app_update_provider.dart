@@ -50,6 +50,13 @@ class AppUpdateProvider extends ChangeNotifier {
   // should hold for the rest of THIS session, not forever.
   bool _softUpdateDismissed = false;
 
+  /// Which store this install came from: each has its own minimum / latest version on the server.
+  static final String? _platform = Platform.isIOS
+      ? 'ios'
+      : Platform.isAndroid
+      ? 'android'
+      : null;
+
   Timer? _timer;
   static const _pollInterval = Duration(seconds: 30);
 
@@ -72,7 +79,7 @@ class AppUpdateProvider extends ChangeNotifier {
 
   void _onSocketUpdate(dynamic payload) {
     if (payload is Map) {
-      status = AppUpdateStatus.fromJson(Map<String, dynamic>.from(payload));
+      status = AppUpdateStatus.fromJson(Map<String, dynamic>.from(payload), platform: _platform);
       loaded = true;
       notifyListeners();
     }
@@ -80,10 +87,13 @@ class AppUpdateProvider extends ChangeNotifier {
 
   Future<void> refreshNow() async {
     try {
-      final res = await DioClient.instance.dio.get(ApiConstants.appUpdateStatus);
+      final res = await DioClient.instance.dio.get(
+        ApiConstants.appUpdateStatus,
+        queryParameters: {'platform': ?_platform},
+      );
       final data = res.data['data'];
       if (data is Map) {
-        status = AppUpdateStatus.fromJson(Map<String, dynamic>.from(data));
+        status = AppUpdateStatus.fromJson(Map<String, dynamic>.from(data), platform: _platform);
       }
     } catch (_) {
       // A failed check must never itself block the app — keep whatever was
@@ -121,9 +131,8 @@ class AppUpdateProvider extends ChangeNotifier {
 
   // Desktop/web builds of this same Flutter project have no app-store
   // version to compare against — this gate only ever applies to Android/
-  // iOS installs. One shared `minVersion` for both (see AppUpdateMode.js) —
-  // no per-platform split, since Flutter ships a single version number to
-  // both stores at once.
+  // iOS installs. `status` already holds this platform's own versions (see
+  // AppUpdateStatus.fromJson).
   bool get isForceUpdateRequired {
     if (!loaded || !status.isActive || _installedVersion == null) return false;
     if (!Platform.isAndroid && !Platform.isIOS) return false;

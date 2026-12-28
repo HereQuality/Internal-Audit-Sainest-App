@@ -201,7 +201,7 @@ class _RepeatedNcsTabState extends State<RepeatedNcsTab> {
         child: ListView(
           controller: _scroll,
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.only(bottom: 24),
+          padding: EdgeInsets.only(bottom: 24 + MediaQuery.paddingOf(context).bottom),
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),

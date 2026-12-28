@@ -798,7 +798,7 @@ class _MyAuditsScreenState extends State<MyAuditsScreen> {
               ),
             // 7. Room for the floating Today pill to sit over dead space
             // instead of over the last card.
-            const SliverToBoxAdapter(child: SizedBox(height: 96)),
+            SliverToBoxAdapter(child: SizedBox(height: 96 + MediaQuery.paddingOf(context).bottom)),
           ],
         ),
         _TodayJumpButton(target: _jump, onTap: _jumpToToday),
@@ -867,8 +867,8 @@ class _UndatedSection extends StatelessWidget {
 /// AppShell owns the Scaffold and this screen is one page of its
 /// PageView, so there is no floatingActionButton slot to put this in — it
 /// is a Positioned child of a Stack wrapping the scroll view instead,
-/// sitting above where the NavigationBar ends (the Scaffold body excludes
-/// the nav bar, so `bottom` is measured from the top of it).
+/// sitting above the floating bottom bar (the page runs on underneath it; the
+/// bottom media padding is the height it covers).
 ///
 /// Hidden by opacity AND by IgnorePointer, not by being absent: a widget
 /// that is rebuilt into and out of existence can't cross-fade, and an
@@ -886,7 +886,7 @@ class _TodayJumpButton extends StatelessWidget {
     return Positioned(
       left: 0,
       right: 0,
-      bottom: 16,
+      bottom: 16 + MediaQuery.paddingOf(context).bottom,
       child: Center(
         child: ValueListenableBuilder<_JumpTarget>(
           valueListenable: target,

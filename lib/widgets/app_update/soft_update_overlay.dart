@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../providers/app_update_provider.dart';
+import '../floating_tab_bar.dart';
 import 'soft_update_banner.dart';
 
 /// Anchors [SoftUpdateBanner] to the bottom of [child] whenever
@@ -29,13 +30,11 @@ class SoftUpdateOverlay extends StatelessWidget {
           Positioned(
             left: 0,
             right: 0,
-            // 64 clears AppShell's own bottomNavigationBar — a Material 3
-            // NavigationBar's fixed content height (see app_shell.dart's
-            // `bottomNavigationBar`) — while sitting a bit closer to it
-            // than a full 80 would. On screens with no bottom nav at all
+            // Clears AppShell's floating bottom bar (its height, plus the gap
+            // under it). On screens with no bottom nav at all
             // (LoginScreen, RolePickerScreen) this just leaves a harmless
             // gap under the banner instead of overlapping anything.
-            bottom: 64,
+            bottom: FloatingTabBar.height + 14,
             child: const SafeArea(top: false, child: SoftUpdateBanner()),
           ),
       ],

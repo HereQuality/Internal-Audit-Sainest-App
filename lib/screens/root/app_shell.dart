@@ -8,6 +8,7 @@ import '../../providers/audits_provider.dart';
 import '../../providers/dashboard_provider.dart';
 import '../../providers/nc_provider.dart';
 import '../../providers/notifications_provider.dart';
+import '../../widgets/floating_tab_bar.dart';
 import '../audits/my_audits_screen.dart';
 import '../calendar/calendar_screen.dart';
 import '../dashboard/auditee_dashboard_screen.dart';
@@ -34,8 +35,11 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   int _index = 0;
+  // The tab a tap is on its way to. The PageView passes over the pages between
+  // (each one a page change), and the bar must not stop at them.
+  int? _goingTo;
   // Drives the swipe-between-tabs body below (PageView) — the
-  // NavigationBar's own tap-to-switch still works too, it just animates
+  // bottom bar's own tap-to-switch still works too, it just animates
   // this same controller to the tapped page instead of a bare setState,
   // same as WhatsApp's tab bar being tap- AND swipe-driven off one
   // underlying controller.
@@ -99,6 +103,7 @@ class _AppShellState extends State<AppShell> {
       });
     }
     if (_pageController.hasClients) {
+      if (_pageController.page != i) setState(() => _goingTo = i);
       _pageController.animateToPage(
         i,
         duration: const Duration(milliseconds: 250),
@@ -107,6 +112,21 @@ class _AppShellState extends State<AppShell> {
     } else {
       setState(() => _index = i);
     }
+  }
+
+  // The pages came to rest (or a finger stopped them halfway): the bar follows the
+  // page again. Not animateToPage's own future: that ends early when a tab is
+  // built for the first time on the way. After the frame, since the end of a
+  // scroll can also be told during layout.
+  bool _onPagesStopped(ScrollEndNotification n) {
+    final target = _goingTo;
+    if (n.depth != 0 || target == null) return false;
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        if (mounted && _goingTo == target) setState(() => _goingTo = null);
+      })
+      ..scheduleFrame();
+    return false;
   }
 
   @override
@@ -149,45 +169,27 @@ class _AppShellState extends State<AppShell> {
     // IndexedStack this replaces, disposes an offscreen page's state by
     // default.
     final keepAliveTabs = tabs.map((t) => _KeepAlivePage(child: t)).toList();
+    const dashboard = FloatingTab(
+      icon: Icons.space_dashboard_outlined,
+      selectedIcon: Icons.space_dashboard,
+      label: 'Dashboard',
+    );
+    const reportsTab = FloatingTab(icon: Icons.assessment_outlined, selectedIcon: Icons.assessment, label: 'Reports');
     final destinations = isAuditor
         ? const [
-            NavigationDestination(
-              icon: Icon(Icons.space_dashboard_outlined),
-              selectedIcon: Icon(Icons.space_dashboard),
-              label: 'Dashboard',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.assignment_outlined),
-              selectedIcon: Icon(Icons.assignment),
-              label: 'Audits',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.fact_check_outlined),
-              selectedIcon: Icon(Icons.fact_check),
-              label: 'NC Monitoring',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.assessment_outlined),
-              selectedIcon: Icon(Icons.assessment),
-              label: 'Reports',
-            ),
+            dashboard,
+            FloatingTab(icon: Icons.assignment_outlined, selectedIcon: Icons.assignment, label: 'Audits'),
+            FloatingTab(icon: Icons.fact_check_outlined, selectedIcon: Icons.fact_check, label: 'NC Monitoring'),
+            reportsTab,
           ]
         : const [
-            NavigationDestination(
-              icon: Icon(Icons.space_dashboard_outlined),
-              selectedIcon: Icon(Icons.space_dashboard),
-              label: 'Dashboard',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.report_gmailerrorred_outlined),
-              selectedIcon: Icon(Icons.report_gmailerrorred),
+            dashboard,
+            FloatingTab(
+              icon: Icons.report_gmailerrorred_outlined,
+              selectedIcon: Icons.report_gmailerrorred,
               label: 'NCs',
             ),
-            NavigationDestination(
-              icon: Icon(Icons.assessment_outlined),
-              selectedIcon: Icon(Icons.assessment),
-              label: 'Reports',
-            ),
+            reportsTab,
           ];
 
     final safeIndex = _index < tabs.length ? _index : 0;
@@ -201,7 +203,11 @@ class _AppShellState extends State<AppShell> {
     // below, so the two can never drift apart into different tab sets.
     final isWide = MediaQuery.sizeOf(context).width >= 840;
     final railDestinations = destinations
-        .map((d) => NavigationRailDestination(icon: d.icon, selectedIcon: d.selectedIcon, label: Text(d.label)))
+        .map((d) => NavigationRailDestination(
+              icon: Icon(d.icon),
+              selectedIcon: Icon(d.selectedIcon),
+              label: Text(d.label),
+            ))
         .toList();
 
     return PopScope(
@@ -224,6 +230,9 @@ class _AppShellState extends State<AppShell> {
         }
       },
       child: Scaffold(
+        // The bar floats: the page runs on underneath it. Each tab adds the
+        // height it covers to its own list (see FloatingTabBar).
+        extendBody: true,
         appBar: AppBar(
           title: Text(titles[safeIndex]),
           actions: [
@@ -271,30 +280,33 @@ class _AppShellState extends State<AppShell> {
               ),
             if (isWide) const VerticalDivider(width: 1),
             Expanded(
-              child: PageView(
-                controller: _pageController,
-                onPageChanged: (i) {
-                  // Every tab is a _KeepAlivePage, so a focused TextField on
-                  // the tab being left (the Audits search box, a ticket
-                  // reply field) is never disposed and keeps primary focus —
-                  // a page swipe is not a route change, so nothing hands
-                  // focus back on its own. The keyboard would otherwise
-                  // follow the user to the next tab and sit over content
-                  // they never asked to type into.
-                  FocusManager.instance.primaryFocus?.unfocus();
-                  setState(() => _index = i);
-                },
-                children: keepAliveTabs,
+              child: NotificationListener<ScrollEndNotification>(
+                onNotification: _onPagesStopped,
+                child: PageView(
+                  controller: _pageController,
+                  onPageChanged: (i) {
+                    // Every tab is a _KeepAlivePage, so a focused TextField on
+                    // the tab being left (the Audits search box, a ticket
+                    // reply field) is never disposed and keeps primary focus —
+                    // a page swipe is not a route change, so nothing hands
+                    // focus back on its own. The keyboard would otherwise
+                    // follow the user to the next tab and sit over content
+                    // they never asked to type into.
+                    FocusManager.instance.primaryFocus?.unfocus();
+                    setState(() => _index = i);
+                  },
+                  children: keepAliveTabs,
+                ),
               ),
             ),
           ],
         ),
         bottomNavigationBar: isWide
             ? null
-            : NavigationBar(
-                selectedIndex: safeIndex,
-                onDestinationSelected: _goToTab,
-                destinations: destinations,
+            : FloatingTabBar(
+                index: _goingTo ?? safeIndex,
+                onSelect: _goToTab,
+                tabs: destinations,
               ),
       ),
     );

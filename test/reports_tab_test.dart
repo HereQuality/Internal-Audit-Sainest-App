@@ -22,10 +22,12 @@ import 'package:internal_audit_app/providers/list_view_memory.dart';
 import 'package:internal_audit_app/providers/nc_provider.dart';
 import 'package:internal_audit_app/providers/notifications_provider.dart';
 import 'package:internal_audit_app/screens/nc/nc_list_screen.dart';
+import 'package:internal_audit_app/screens/dashboard/dashboard_screen.dart';
 import 'package:internal_audit_app/screens/nc/nc_review_screen.dart';
 import 'package:internal_audit_app/screens/profile/profile_screen.dart';
 import 'package:internal_audit_app/screens/profile/reports_screen.dart';
 import 'package:internal_audit_app/screens/root/app_shell.dart';
+import 'package:internal_audit_app/widgets/floating_tab_bar.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -1134,7 +1136,7 @@ void main() {
     }
 
     Finder bar(String label) =>
-        find.descendant(of: find.byType(NavigationBar), matching: find.text(label));
+        find.descendant(of: find.byType(FloatingTabBar), matching: find.text(label));
 
     testWidgets('Auditor panel: Dashboard, Audits, NC Monitoring, Reports — and Reports opens the three tabs', (tester) async {
       backend.auditStats = _auditStats();
@@ -1193,10 +1195,38 @@ void main() {
       expect(find.byKey(const ValueKey('report-tile-score')), findsOneWidget);
     });
 
+    testWidgets('a tap goes straight to its tab: the bar does not stop at the pages passed on the way', (tester) async {
+      await pumpShell(tester, AppMode.auditor);
+      int index() => tester.widget<FloatingTabBar>(find.byType(FloatingTabBar)).index;
+      await tester.tap(bar('Reports'));
+      final seen = <int>{};
+      for (var i = 0; i < 40; i++) {
+        await tester.pump(const Duration(milliseconds: 10));
+        seen.add(index());
+      }
+      expect(seen, {3});
+      await tester.pumpAndSettle();
+      // A swipe on the page still moves the bar with it.
+      await tester.drag(find.byType(PageView), const Offset(300, 0));
+      await tester.pumpAndSettle();
+      expect(index(), 2);
+    });
+
+    testWidgets('the end of a list scrolls clear of the floating bar', (tester) async {
+      await pumpShell(tester, AppMode.auditor);
+      final barTop = tester.getTopLeft(find.byType(FloatingTabBar)).dy;
+      // The page runs on underneath the bar...
+      expect(tester.getBottomLeft(find.byType(PageView)).dy, 1600);
+      expect(barTop, lessThan(1600 - FloatingTabBar.height));
+      // ...and is told how much of it the bar covers.
+      final page = tester.element(find.byType(DashboardScreen));
+      expect(MediaQuery.paddingOf(page).bottom, 1600 - barTop);
+    });
+
     testWidgets('the Dashboard stat-tile jump indices are unchanged (NC Monitoring is still tab 2, Audits tab 1)', (tester) async {
       await pumpShell(tester, AppMode.auditor);
-      final destinations = tester.widget<NavigationBar>(find.byType(NavigationBar)).destinations;
-      expect(destinations.map((d) => (d as NavigationDestination).label).toList(),
+      final destinations = tester.widget<FloatingTabBar>(find.byType(FloatingTabBar)).tabs;
+      expect(destinations.map((d) => d.label).toList(),
           ['Dashboard', 'Audits', 'NC Monitoring', 'Reports']);
     });
 

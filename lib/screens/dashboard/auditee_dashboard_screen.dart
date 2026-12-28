@@ -168,7 +168,8 @@ class _AuditeeDashboardScreenState extends State<AuditeeDashboardScreen> {
             // Today's and Ongoing mix several chips (a due-today or upcoming NC may be waiting
             // on the auditee or on approval), so they open it on "All".
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+              // + the floating bottom bar this list runs under.
+              padding: EdgeInsets.fromLTRB(16, 12, 16, 16 + MediaQuery.paddingOf(context).bottom),
               sliver: SliverToBoxAdapter(
                 child: ExpandableSection(
                   title: "What needs attention",

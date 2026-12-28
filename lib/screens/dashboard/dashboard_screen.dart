@@ -179,7 +179,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
             // simply describe the narrowed list once the filters reach
             // GET /audits/mine, with no "N of M" claim to go stale.
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+              // + the floating bottom bar this list runs under.
+              padding: EdgeInsets.fromLTRB(16, 12, 16, 16 + MediaQuery.paddingOf(context).bottom),
               sliver: SliverToBoxAdapter(
                 child: ExpandableSection(
                   title: "What needs attention",
